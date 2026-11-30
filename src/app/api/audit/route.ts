@@ -21,9 +21,7 @@ export async function GET(req: Request) {
   if (error) return NextResponse.json({ error: "Audit not found", details: error.message }, { status: 404 });
 
   return NextResponse.json(data);
-}
-
-export async function PUT(req: Request) {
+}export async function PUT(req: Request) {
   const { auditId, blocks: updatedBlocks, income } = await req.json();
   if (!auditId || !updatedBlocks) return NextResponse.json({ error: "auditId and blocks required" }, { status: 400 });
 
@@ -39,17 +37,4 @@ export async function PUT(req: Request) {
 
   return NextResponse.json({ stats, blocks: updatedBlocks });
 }
-  const url = new URL(req.url);
-  const auditId = url.searchParams.get("id");
-  if (!auditId) return NextResponse.json({ error: "auditId required" }, { status: 400 });
 
-  const { data, error } = await supabaseAdmin
-    .from("audits")
-    .select("id, user_id, created_at, goal, strengths, income, lookback_days, stats, blocks, report_md, share_slug, is_public")
-    .eq("id", auditId)
-    .single();
-
-  if (error) return NextResponse.json({ error: "Audit not found", details: error.message }, { status: 404 });
-
-  return NextResponse.json(data);
-}
