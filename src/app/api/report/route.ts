@@ -1,61 +1,76 @@
-// src/app/api/report/route.ts
-import { NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
+﻿import { NextResponse } from "next/server";
+import { getSupabaseAdmin } from "@/lib/supabaseAdmin";
 import { callGroq } from "@/lib/groq";
 import { reportSystemPrompt } from "@/lib/reportPrompt";
 import { computeStats } from "@/lib/stats";
 import { ClassifiedBlock } from "@/lib/types";
+import { checkRate } from "@/lib/checkRate";
 
-/** POST /api/report
- * Body:
- * {
- *   "auditId": string,
- *   "blocks": ClassifiedBlock[],   // optional – if omitted we load from DB
- *   "income": number               // needed for stats (may be omitted if DB has it)
- * }
- */
+/** POST – generate a markdown audit report */
 export async function POST(req: Request) {
-  // Simple in‑memory rate limit (5 per hour per user)
-  const { auditId } = await req.json();
-  // The auditId is enough to identify the user via the audit row later
-  // We'll fetch the audit to get its user_id
-  const { data: audit, error: fetchErr } = await supabaseAdmin
+  const {
+    auditId,
+    blocks: incomingBlocks,
+    income: incomingIncome,
+  } = (await req.json()) as {
+    auditId?: string;
+    blocks?: ClassifiedBlock[];
+    income?: number;
+  };
+  if (!auditId) {
+    return NextResponse.json({ error: "auditId required" }, { status: 400 });
+  }
+
+  const supabaseAdmin = getSupabaseAdmin();
+
+  // 1. Get user ID for rate-limiting
+  const { data: owner, error: ownerErr } = await supabaseAdmin
     .from("audits")
     .select("user_id")
     .eq("id", auditId)
     .single();
-  if (fetchErr) return NextResponse.json({ error: "Audit not found", details: fetchErr.message }, { status: 404 });
 
-  const userId = audit.user_id as string;
-  if (!checkRate(userId)) return NextResponse.json({ error: "Rate limit exceeded (5/h)" }, { status: 429 });
+  if (ownerErr) {
+    return NextResponse.json(
+      { error: "Audit not found", details: ownerErr.message },
+      { status: 404 }
+    );
+  }
+  const userId = owner.user_id as string;
+  if (!checkRate(userId)) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded (5/h)" },
+      { status: 429 }
+    );
+  }
 
-  // existing logic follows …
-  const { auditId, blocks: incomingBlocks, income: incomingIncome } = await req.json();
-
-  if (!auditId) return NextResponse.json({ error: "auditId required" }, { status: 400 });
-
-  // Load audit row (blocks & income) if not provided
-  let auditRow: any;
+  // 2. Load full audit row if blocks/income not supplied
+  let auditRow: { blocks?: ClassifiedBlock[]; income?: number } = {};
   if (!incomingBlocks || incomingIncome === undefined) {
     const { data, error } = await supabaseAdmin
       .from("audits")
-      .select("id, income, blocks")
+      .select("blocks, income")
       .eq("id", auditId)
       .single();
-    if (error) return NextResponse.json({ error: "Audit not found", details: error.message }, { status: 404 });
-    auditRow = data;
+
+    if (error) {
+      return NextResponse.json(
+        { error: "Audit not found", details: error.message },
+        { status: 404 }
+      );
+    }
+    auditRow = data as { blocks?: ClassifiedBlock[]; income?: number };
   }
 
-  const blocks: ClassifiedBlock[] = incomingBlocks ?? auditRow.blocks;
-  const income = incomingIncome ?? auditRow.income;
+  const blocks: ClassifiedBlock[] = incomingBlocks ?? auditRow.blocks ?? [];
+  const income: number = incomingIncome ?? auditRow.income ?? 0;
 
-  // Re‑compute stats (in case blocks changed)
-  const stats = computeStats(blocks as any, income);
+  // 3. Compute statistics for the model
+  const stats = computeStats(blocks, income);
 
-  // Build the second Groq prompt – we embed the stats and blocks as JSON for the model to use.
+  // 4. Build Groq prompt (system + JSON payload)
   const userMessage = JSON.stringify({ stats, blocks }, null, 2);
-
-  const response = await callGroq(
+  const reportMd = await callGroq(
     [
       { role: "system", content: reportSystemPrompt },
       { role: "user", content: userMessage },
@@ -63,14 +78,17 @@ export async function POST(req: Request) {
     "llama-3.3-70b-versatile"
   );
 
-  // Store markdown report in the audit row
-  const { error } = await supabaseAdmin
+  // 5. Persist the markdown report
+  const { error: saveErr } = await supabaseAdmin
     .from("audits")
-    .update({ report_md: response })
+    .update({ report_md: reportMd })
     .eq("id", auditId);
-  if (error) {
-    return NextResponse.json({ error: "Failed to store report", details: error.message }, { status: 500 });
-  }
 
-  return NextResponse.json({ report_md: response, stats });
+  if (saveErr) {
+    return NextResponse.json(
+      { error: "Failed to store report", details: saveErr.message },
+      { status: 500 }
+    );
+  }
+  return NextResponse.json({ report_md: reportMd, stats });
 }

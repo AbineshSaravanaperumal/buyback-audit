@@ -1,6 +1,12 @@
-import { readFileSync } from "fs";
-import { parseICS, Component, Event } from "node-ical";
+﻿import { readFileSync } from "fs";
+import ical, { CalendarComponent, VEvent } from "node-ical";
 import { ParsedBlock } from "./types";
+
+function getSummaryText(summary: VEvent["summary"] | undefined): string {
+  if (!summary) return "Untitled";
+  if (typeof summary === "string") return summary || "Untitled";
+  return summary.val || "Untitled";
+}
 
 /**
  * Parse an uploaded .ics file and return expanded blocks.
@@ -10,7 +16,7 @@ export function parseIcsFile(
   lookbackDays: number = 7
 ): ParsedBlock[] {
   const raw = readFileSync(icsPath, "utf-8");
-  const data = parseICS(raw);
+  const data = ical.sync.parseICS(raw);
 
   const now = new Date();
   const startWindow = new Date(now);
@@ -19,12 +25,12 @@ export function parseIcsFile(
   const blocks: ParsedBlock[] = [];
 
   for (const key in data) {
-    const comp = data[key] as Component;
-    if (comp.type !== "VEVENT") continue;
-    const event = comp as Event;
+    const comp = data[key] as CalendarComponent | undefined;
+    if (!comp || comp.type !== "VEVENT") continue;
+    const event = comp as VEvent;
 
     if (!event.start || !event.end) continue;
-    // Skip all‑day events (both dates at midnight)
+    // Skip all-day events (both dates at midnight)
     if (
       event.start instanceof Date &&
       event.end instanceof Date &&
@@ -43,7 +49,7 @@ export function parseIcsFile(
       const hours = (end.getTime() - start.getTime()) / 1000 / 3600;
       if (hours <= 0) return;
       blocks.push({
-        title: event.summary ?? "Untitled",
+        title: getSummaryText(event.summary),
         start,
         end,
         hours,
@@ -52,7 +58,8 @@ export function parseIcsFile(
 
     if (event.rrule) {
       const between = event.rrule.between(startWindow, now, true);
-      const durationMs = (event.end?.getTime() ?? 0) - (event.start?.getTime() ?? 0);
+      const durationMs =
+        (event.end?.getTime() ?? 0) - (event.start?.getTime() ?? 0);
       for (const occ of between) {
         const occStart = new Date(occ);
         const occEnd = new Date(occStart.getTime() + durationMs);
@@ -67,13 +74,16 @@ export function parseIcsFile(
 }
 
 /**
- * Parse plain‑text where each line is `<title> | <start ISO> | <end ISO>`.
+ * Parse plain-text where each line is `<title> | <start ISO> | <end ISO>`.
  */
 export function parsePlainText(
   text: string,
   lookbackDays: number = 7
 ): ParsedBlock[] {
-  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = text
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   const now = new Date();
   const startWindow = new Date(now);
   startWindow.setDate(startWindow.getDate() - lookbackDays);
@@ -90,7 +100,8 @@ export function parsePlainText(
     if (end < startWindow || start > now) continue;
     const clampedStart = start < startWindow ? startWindow : start;
     const clampedEnd = end > now ? now : end;
-    const hours = (clampedEnd.getTime() - clampedStart.getTime()) / 1000 / 3600;
+    const hours =
+      (clampedEnd.getTime() - clampedStart.getTime()) / 1000 / 3600;
     if (hours <= 0) continue;
     blocks.push({
       title: title || "Untitled",

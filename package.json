@@ -22,11 +22,14 @@
     "node-ical": "^0.27.7",
     "react": "18.3.1",
     "react-dom": "18.3.1",
+    "react-markdown": "^9.1.0",
     "recharts": "^3.11.3",
     "shadcn-ui": "^0.9.5"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
+    "@testing-library/jest-dom": "^6.4.5",
+    "@testing-library/react": "^14.3.1",
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
@@ -34,8 +37,6 @@
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
-    "vitest": "^5.1.2",
-    "@testing-library/react": "^14.3.1",
-    "@testing-library/jest-dom": "^6.4.5"
+    "vitest": "^5.1.2"
   }
 }
