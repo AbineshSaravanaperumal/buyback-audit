@@ -9,13 +9,12 @@ function getSummaryText(summary: VEvent["summary"] | undefined): string {
 }
 
 /**
- * Parse an uploaded .ics file and return expanded blocks.
+ * Parse raw .ics content and return expanded blocks within lookbackDays.
  */
-export function parseIcsFile(
-  icsPath: string,
+export function parseIcsString(
+  raw: string,
   lookbackDays: number = 7
 ): ParsedBlock[] {
-  const raw = readFileSync(icsPath, "utf-8");
   const data = ical.sync.parseICS(raw);
 
   const now = new Date();
@@ -71,6 +70,17 @@ export function parseIcsFile(
   }
 
   return blocks;
+}
+
+/**
+ * Parse an uploaded .ics file from disk and return expanded blocks.
+ */
+export function parseIcsFile(
+  icsPath: string,
+  lookbackDays: number = 7
+): ParsedBlock[] {
+  const raw = readFileSync(icsPath, "utf-8");
+  return parseIcsString(raw, lookbackDays);
 }
 
 /**
